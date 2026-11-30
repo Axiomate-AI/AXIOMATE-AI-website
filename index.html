@@ -1,3 +1,9 @@
+Below are the complete updated index.html (with the Groq API key, model, and
+direct Groq endpoint removed from the browser script and replaced with a POST
+/api/chat call) and the Vercel serverless function api/chat.js.
+
+1. index.html
+
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
@@ -3103,7 +3109,7 @@
         }
     </script>
 
-    <!-- ===== AI CHAT WIDGET (Groq) — additive only ===== -->
+    <!-- ===== AI CHAT WIDGET (Backend Proxy via /api/chat) — additive only ===== -->
     <style>
         .ax-chat-root {
             position: fixed;
@@ -3268,24 +3274,14 @@
 
     <script>
         (function () {
-            var ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
-            var MODEL = 'openai/gpt-oss-120b';
-            var API_KEY = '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';
-            var SYSTEM = [
-                'You are the assistant for Axiomate AI, which builds WhatsApp and AI voice workflow systems for clinics and real-estate teams.',
-                'Every reply must stay at India\u2019s broad, national market level only.',
-                'Never name, compare, rank, or imply any specific city, state, union territory, district, metro, or neighbourhood in India or elsewhere.',
-                'If the user mentions a place, do not repeat that place name. Answer only with all-India patterns.',
-                'Do not give city-level or state-level prices, demand, regulations, or examples.',
-                'Keep answers concise, practical, and in plain language.'
-            ].join(' ');
+            var ENDPOINT = '/api/chat';
 
             var PLACE_NAMES = [
                 'Andaman and Nicobar', 'Arunachal Pradesh', 'Himachal Pradesh', 'Madhya Pradesh',
                 'Andhra Pradesh', 'Uttar Pradesh', 'Tamil Nadu', 'West Bengal', 'Jammu and Kashmir',
                 'Dadra and Nagar Haveli', 'Daman and Diu', 'New Delhi', 'Navi Mumbai',
                 'Thiruvananthapuram', 'Visakhapatnam', 'Tiruchirappalli', 'Bhubaneswar',
-                'Tiruvananthapuram', 'Puducherry', 'Pondicherry', 'Chandigarh', 'Chhattisgarh',
+                'Puducherry', 'Pondicherry', 'Chandigarh', 'Chhattisgarh',
                 'Uttarakhand', 'Maharashtra', 'Jharkhand', 'Telangana', 'Karnataka', 'Rajasthan',
                 'Meghalaya', 'Nagaland', 'Lakshadweep', 'Ahmedabad', 'Hyderabad', 'Bengaluru',
                 'Bangalore', 'Allahabad', 'Prayagraj', 'Coimbatore', 'Jamshedpur', 'Trivandrum',
@@ -3293,7 +3289,7 @@
                 'Ulhasnagar', 'Saharanpur', 'Gorakhpur', 'Bhiwandi', 'Faridabad', 'Ghaziabad',
                 'Jalandhar', 'Tiruppur', 'Moradabad', 'Amritsar', 'Aurangabad', 'Ludhiana',
                 'Vadodara', 'Dehradun', 'Srinagar', 'Varanasi', 'Guwahati', 'Jabalpur',
-                'Vijayawada', 'Thiruvananthapuram', 'Kolkata', 'Calcutta', 'Chennai', 'Madras',
+                'Vijayawada', 'Kolkata', 'Calcutta', 'Chennai', 'Madras',
                 'Mumbai', 'Bombay', 'Lucknow', 'Jaipur', 'Indore', 'Nagpur', 'Kanpur', 'Bhopal',
                 'Patna', 'Rajkot', 'Nashik', 'Meerut', 'Agra', 'Surat', 'Pune', 'Delhi', 'Noida',
                 'Gurgaon', 'Gurugram', 'Kochi', 'Cochin', 'Mysuru', 'Mysore', 'Madurai', 'Raipur',
@@ -3358,23 +3354,25 @@
                 return fetch(ENDPOINT, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + API_KEY
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({
-                        model: MODEL,
-                        temperature: 0.4,
-                        max_tokens: 900,
                         messages: messages
                     })
                 }).then(function (res) {
-                    return res.json().then(function (data) {
+                    return res.text().then(function (raw) {
+                        var data = null;
+                        try {
+                            data = raw ? JSON.parse(raw) : null;
+                        } catch (e) {
+                            data = null;
+                        }
                         if (!res.ok) {
                             var msg = (data && data.error && (data.error.message || data.error)) || ('Request failed (' + res.status + ')');
                             throw new Error(typeof msg === 'string' ? msg : 'Request failed');
                         }
-                        var content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-                        if (!content) throw new Error('Empty response from the model.');
+                        var content = data && (data.reply || (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content));
+                        if (!content) throw new Error('Empty response from the assistant.');
                         return String(content).trim();
                     });
                 });
@@ -3392,13 +3390,13 @@
                 history.push({ role: 'user', content: text });
                 if (history.length > 12) history = history.slice(-12);
 
-                var messages = [{ role: 'system', content: SYSTEM }].concat(history);
-
-                requestCompletion(messages).then(function (answer) {
+                requestCompletion(history).then(function (answer) {
                     if (placeRe.test(answer)) {
                         return requestCompletion([
-                            { role: 'system', content: SYSTEM },
-                            { role: 'user', content: 'Rewrite the answer below so it discusses only India at a national level. Delete every city, state, union territory, district, and metro name. Do not mention those place names.\n\n' + answer }
+                            {
+                                role: 'user',
+                                content: 'Rewrite the answer below so it discusses only India at a national level. Delete every city, state, union territory, district, and metro name. Do not mention those place names.\n\n' + answer
+                            }
                         ]).then(function (rewritten) {
                             return placeRe.test(rewritten) ? scrubPlaces(rewritten) : rewritten;
                         }).catch(function () {
@@ -3426,3 +3424,126 @@
 
 </body>
 </html>
+
+2. api/chat.js (Vercel Serverless Function)
+
+Place this file at api/chat.js in your repository and configure GROQ_API_KEY in
+your Vercel project's Environment Variables before redeploying.
+
+const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODEL = 'openai/gpt-oss-120b';
+
+const SYSTEM_PROMPT = [
+    'You are the assistant for Axiomate AI, which builds WhatsApp and AI voice workflow systems for clinics and real-estate teams.',
+    'Every reply must stay at India\u2019s broad, national market level only.',
+    'Never name, compare, rank, or imply any specific city, state, union territory, district, metro, or neighbourhood in India or elsewhere.',
+    'If the user mentions a place, do not repeat that place name. Answer only with all-India patterns.',
+    'Do not give city-level or state-level prices, demand, regulations, or examples.',
+    'Keep answers concise, practical, and in plain language.'
+].join(' ');
+
+export default async function handler(req, res) {
+    if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        return res.status(405).json({ error: 'Method not allowed. Use POST.' });
+    }
+
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey) {
+        return res.status(500).json({ error: 'Server configuration error: GROQ_API_KEY is not set.' });
+    }
+
+    let body = req.body;
+    if (typeof body === 'string') {
+        try {
+            body = JSON.parse(body);
+        } catch {
+            return res.status(400).json({ error: 'Invalid JSON request body.' });
+        }
+    }
+
+    if (!body || typeof body !== 'object') {
+        return res.status(400).json({ error: 'Request body is required.' });
+    }
+
+    let conversation = [];
+
+    if (Array.isArray(body.messages)) {
+        conversation = body.messages
+            .filter(
+                (m) =>
+                    m &&
+                    typeof m === 'object' &&
+                    (m.role === 'user' || m.role === 'assistant') &&
+                    typeof m.content === 'string' &&
+                    m.content.trim().length > 0
+            )
+            .slice(-12)
+            .map((m) => ({
+                role: m.role,
+                content: m.content.trim().slice(0, 4000)
+            }));
+    } else if (typeof body.message === 'string' && body.message.trim().length > 0) {
+        conversation = [
+            {
+                role: 'user',
+                content: body.message.trim().slice(0, 4000)
+            }
+        ];
+    }
+
+    if (!conversation.length) {
+        return res.status(400).json({ error: 'Provide a non-empty message or messages array.' });
+    }
+
+    try {
+        const groqResponse = await fetch(GROQ_ENDPOINT, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+                model: GROQ_MODEL,
+                temperature: 0.4,
+                max_tokens: 900,
+                messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...conversation]
+            })
+        });
+
+        const rawText = await groqResponse.text();
+        let data = null;
+        try {
+            data = rawText ? JSON.parse(rawText) : null;
+        } catch {
+            data = null;
+        }
+
+        if (!groqResponse.ok) {
+            const upstreamError =
+                (data && data.error && (data.error.message || data.error)) ||
+                `Groq API request failed (${groqResponse.status})`;
+            return res.status(groqResponse.status).json({
+                error: typeof upstreamError === 'string' ? upstreamError : 'Upstream AI service error.'
+            });
+        }
+
+        const reply = data?.choices?.[0]?.message?.content;
+        if (typeof reply !== 'string' || !reply.trim()) {
+            return res.status(502).json({ error: 'Empty response received from the AI provider.' });
+        }
+
+        return res.status(200).json({ reply: reply.trim() });
+    } catch (err) {
+        console.error('Groq proxy error:', err);
+        return res.status(502).json({ error: 'Failed to reach the AI service. Please try again.' });
+    }
+}
+
+Deployment Checklist
+
+1.  Ensure package.json uses ESM ("type": "module") or, if your project uses
+    CommonJS without "type": "module", replace export default async function
+    handler with module.exports = async function handler.
+2.  Add your new GROQ_API_KEY in Vercel Dashboard → Project → Settings →
+    Environment Variables and redeploy.
