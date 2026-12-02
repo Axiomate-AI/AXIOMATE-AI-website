@@ -233,25 +233,53 @@
            BACKGROUND SECTIONS
            ============================================================ */
         .hero-section {
-            --hero-image: url('https://images.unsplash.com/photo-1666214280557-f1b5022eb634?auto=format&fit=crop&w=2000&q=80');
+            --hero-image: url('/clinic-reception-hero.png');
             background-color: var(--bg);
             background-image:
+                linear-gradient(90deg,
+                    rgba(7, 11, 18, 0.88) 0%,
+                    rgba(7, 11, 18, 0.74) 50%,
+                    rgba(7, 11, 18, 0.42) 100%),
                 linear-gradient(180deg,
-                    rgba(7, 11, 18, 0.80) 0%,
-                    rgba(7, 11, 18, 0.64) 55%,
+                    rgba(7, 11, 18, 0.52) 0%,
+                    rgba(7, 11, 18, 0.34) 55%,
                     rgba(7, 11, 18, 0.56) 100%),
                 var(--hero-image);
             background-size: cover;
             background-position: center;
             background-repeat: no-repeat;
         }
+        @media (max-width: 1023px) {
+            .hero-section {
+                background-image:
+                    linear-gradient(180deg,
+                        rgba(7, 11, 18, 0.82) 0%,
+                        rgba(7, 11, 18, 0.70) 55%,
+                        rgba(7, 11, 18, 0.62) 100%),
+                    var(--hero-image);
+            }
+        }
         html.light .hero-section {
             background-image:
+                linear-gradient(90deg,
+                    rgba(248, 250, 252, 0.92) 0%,
+                    rgba(248, 250, 252, 0.80) 52%,
+                    rgba(248, 250, 252, 0.56) 100%),
                 linear-gradient(180deg,
-                    rgba(248, 250, 252, 0.90) 0%,
-                    rgba(248, 250, 252, 0.78) 55%,
-                    rgba(248, 250, 252, 0.72) 100%),
+                    rgba(248, 250, 252, 0.45) 0%,
+                    rgba(248, 250, 252, 0.30) 55%,
+                    rgba(248, 250, 252, 0.52) 100%),
                 var(--hero-image);
+        }
+        @media (max-width: 1023px) {
+            html.light .hero-section {
+                background-image:
+                    linear-gradient(180deg,
+                        rgba(248, 250, 252, 0.90) 0%,
+                        rgba(248, 250, 252, 0.80) 55%,
+                        rgba(248, 250, 252, 0.72) 100%),
+                    var(--hero-image);
+            }
         }
 
         .sector-clinic {
@@ -3418,126 +3446,3 @@
 
 </body>
 </html>
-
-2. api/chat.js (Vercel Serverless Function)
-
-Place this file at api/chat.js in your repository and configure GROQ_API_KEY in
-your Vercel project's Environment Variables before redeploying.
-
-const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODEL = 'openai/gpt-oss-120b';
-
-const SYSTEM_PROMPT = [
-    'You are the assistant for Axiomate AI, which builds WhatsApp and AI voice workflow systems for clinics and real-estate teams.',
-    'Every reply must stay at India\u2019s broad, national market level only.',
-    'Never name, compare, rank, or imply any specific city, state, union territory, district, metro, or neighbourhood in India or elsewhere.',
-    'If the user mentions a place, do not repeat that place name. Answer only with all-India patterns.',
-    'Do not give city-level or state-level prices, demand, regulations, or examples.',
-    'Keep answers concise, practical, and in plain language.'
-].join(' ');
-
-export default async function handler(req, res) {
-    if (req.method !== 'POST') {
-        res.setHeader('Allow', 'POST');
-        return res.status(405).json({ error: 'Method not allowed. Use POST.' });
-    }
-
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-        return res.status(500).json({ error: 'Server configuration error: GROQ_API_KEY is not set.' });
-    }
-
-    let body = req.body;
-    if (typeof body === 'string') {
-        try {
-            body = JSON.parse(body);
-        } catch {
-            return res.status(400).json({ error: 'Invalid JSON request body.' });
-        }
-    }
-
-    if (!body || typeof body !== 'object') {
-        return res.status(400).json({ error: 'Request body is required.' });
-    }
-
-    let conversation = [];
-
-    if (Array.isArray(body.messages)) {
-        conversation = body.messages
-            .filter(
-                (m) =>
-                    m &&
-                    typeof m === 'object' &&
-                    (m.role === 'user' || m.role === 'assistant') &&
-                    typeof m.content === 'string' &&
-                    m.content.trim().length > 0
-            )
-            .slice(-12)
-            .map((m) => ({
-                role: m.role,
-                content: m.content.trim().slice(0, 4000)
-            }));
-    } else if (typeof body.message === 'string' && body.message.trim().length > 0) {
-        conversation = [
-            {
-                role: 'user',
-                content: body.message.trim().slice(0, 4000)
-            }
-        ];
-    }
-
-    if (!conversation.length) {
-        return res.status(400).json({ error: 'Provide a non-empty message or messages array.' });
-    }
-
-    try {
-        const groqResponse = await fetch(GROQ_ENDPOINT, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-                model: GROQ_MODEL,
-                temperature: 0.4,
-                max_tokens: 900,
-                messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...conversation]
-            })
-        });
-
-        const rawText = await groqResponse.text();
-        let data = null;
-        try {
-            data = rawText ? JSON.parse(rawText) : null;
-        } catch {
-            data = null;
-        }
-
-        if (!groqResponse.ok) {
-            const upstreamError =
-                (data && data.error && (data.error.message || data.error)) ||
-                `Groq API request failed (${groqResponse.status})`;
-            return res.status(groqResponse.status).json({
-                error: typeof upstreamError === 'string' ? upstreamError : 'Upstream AI service error.'
-            });
-        }
-
-        const reply = data?.choices?.[0]?.message?.content;
-        if (typeof reply !== 'string' || !reply.trim()) {
-            return res.status(502).json({ error: 'Empty response received from the AI provider.' });
-        }
-
-        return res.status(200).json({ reply: reply.trim() });
-    } catch (err) {
-        console.error('Groq proxy error:', err);
-        return res.status(502).json({ error: 'Failed to reach the AI service. Please try again.' });
-    }
-}
-
-Deployment Checklist
-
-1.  Ensure package.json uses ESM ("type": "module") or, if your project uses
-    CommonJS without "type": "module", replace export default async function
-    handler with module.exports = async function handler.
-2.  Add your new GROQ_API_KEY in Vercel Dashboard → Project → Settings →
-    Environment Variables and redeploy.
